@@ -107,11 +107,12 @@ export default defineNuxtModule<ModuleOptions>({
         backchannelLogout: `${authPrefix}/backchannel-logout`,
       }
     })
-    // Redirect declined/failed auth0 callbacks (?error=...) home before
-    // auth0-nuxt's callback handler throws exchanging a missing code.
+    // Complete the login callback ahead of auth0-nuxt's callback handler, which
+    // doesn't catch its errors, so a callback that can't complete redirects home
+    // instead of returning a 500. See the middleware for the cases.
     addServerHandler({
       middleware: true,
-      handler: resolveRuntimeModule('server/middleware/auth-callback-error')
+      handler: resolveRuntimeModule('server/middleware/auth-callback')
     })
     addServerHandler({
       middleware: true,
