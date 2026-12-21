@@ -1,3 +1,10 @@
+// Resolves an app route, such as `/auth/login?x=1`, under the app's base URL, as
+// auth0-nuxt does for its callback route, so an app served under a path keeps it.
+export function appUrl (path: string, baseUrl: string): string {
+  const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`
+  return new URL(path.replace(/^\/+/, ''), base).toString()
+}
+
 // Resolves a redirect target against the app's base URL and returns it only if
 // it stays on the same origin; otherwise undefined. Matches auth0-nuxt's
 // (unexported) toSafeRedirect, so a login completed by tlv2-auth's callback

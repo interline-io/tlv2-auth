@@ -1,5 +1,16 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { toSafeRedirect } from './redirect'
+import { appUrl, toSafeRedirect } from './redirect'
+
+describe('appUrl', () => {
+  it.each([
+    ['/auth/login', 'https://app.example', 'https://app.example/auth/login'],
+    ['/auth/error?reason=failed', 'https://app.example/', 'https://app.example/auth/error?reason=failed'],
+    ['/auth/login', 'https://app.example/base', 'https://app.example/base/auth/login'],
+    ['//auth/login', 'https://app.example/base/', 'https://app.example/base/auth/login'],
+  ])('resolves %s under %s', (path, base, expected) => {
+    expect(appUrl(path, base)).toBe(expected)
+  })
+})
 
 describe('toSafeRedirect', () => {
   afterEach(() => {

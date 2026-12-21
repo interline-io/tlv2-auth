@@ -74,7 +74,7 @@ modules: [['@interline-io/tlv2-auth', { autoAppBaseUrl: true }]]
 |--------|------|---------|-------------|
 | `requireLogin` | `boolean` | `false` | App-wide login gate: redirects unauthenticated users to Auth0 login (client-side) and fail-closes the proxy (anonymous requests 401 on every backend) |
 | `loginGate` | `boolean` | `false` | Show login UI gate |
-| `authPrefix` | `string` | `'/auth'` | URL prefix for auth routes (login, logout, session) |
+| `authPrefix` | `string` | `'/auth'` | URL prefix for auth routes (login, callback, logout, session, error) |
 | `proxyEnabled` | `boolean` | `false` | Mount the API proxy. Off by default — it sends server-side credentials, so an app has to opt in |
 | `proxyPrefix` | `string` | `'/proxy'` | URL prefix the module mounts the proxy under, and that `useApiEndpoint` builds requests against |
 | `autoAppBaseUrl` | `boolean` | `false` | Derive auth0 `appBaseUrl` from request `Host` header (see below) |
@@ -86,6 +86,15 @@ modules: [['@interline-io/tlv2-auth', { autoAppBaseUrl: true }]]
 When enabled, the module derives `appBaseUrl` from the request's `Host` and `x-forwarded-proto` headers instead of using the static `NUXT_AUTH0_APP_BASE_URL` value. This is useful for branch/preview deploys where the URL isn't known at build time (e.g., Cloudflare Pages, Vercel preview deployments).
 
 **Caveat:** This trusts the `Host` and `x-forwarded-proto` headers. Only enable on platforms where these are set by a trusted edge proxy (Cloudflare, Vercel, Netlify, etc.). Do not enable when the application is directly exposed to the internet without a trusted reverse proxy.
+
+## Login callback and sign-in errors
+
+tlv2-auth completes the login callback, `<authPrefix>/callback`, itself, so a callback that can't complete doesn't return a 500:
+
+- A callback without a `code`, such as a crawled or bookmarked callback URL, redirects to the app's base URL.
+- A login that auth0 refused (`?error=`), or one that couldn't complete, redirects to `<authPrefix>/error`. tlv2-auth serves that page with fixed text, a **Try again** link and a short reference, and for a refused login a link to sign in with another account. The server logs a `[tlv2-auth]` warning with the same reference and the error's details, which the page never shows.
+
+The error page is served outside the app, so with `requireLogin` a failure that repeats stops there instead of looping through auth0.
 
 ## Cloudflare Workers
 
