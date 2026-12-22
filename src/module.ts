@@ -169,16 +169,6 @@ export default defineNuxtModule<ModuleOptions>({
       method: 'get',
       handler: resolveRuntimeModule('server/api/auth/logout-local.get')
     })
-
-    // Sign-in error page — where the callback middleware sends a login that
-    // failed or was refused. Served here, outside the app, so requireLogin
-    // doesn't start another login on load.
-    addServerHandler({
-      route: `${authPrefix}/error`,
-      method: 'get',
-      handler: resolveRuntimeModule('server/api/auth/error.get')
-    })
-
     // Mount the proxy only when explicitly enabled, since it sends the user's
     // server-side token. An app's own key, and any gate on its use, are the app's
     // job, through the tlv2proxy:request hook (see PROXY.md); unconfigured

@@ -1,10 +1,9 @@
 import type { H3Event } from 'h3'
-import { defineEventHandler, getQuery, sendRedirect } from 'h3'
+import { defineEventHandler, getQuery, sendRedirect, setResponseHeaders, setResponseStatus } from 'h3'
 // @ts-expect-error useAuth0 is added to #imports by @auth0/auth0-nuxt via addServerImportsDir
 import { useAuth0, useRuntimeConfig } from '#imports'
 import { DEFAULT_AUTH_PREFIX } from '../../util/defaults'
-import { loginErrorReason, newLoginErrorRef } from '../../util/login-error'
-import type { LoginErrorReason } from '../../util/login-error'
+import { newLoginErrorRef, renderLoginErrorPage } from '../../util/login-error'
 import { appUrl, toSafeRedirect } from '../../util/redirect'
 
 // Completes the login callback here, ahead of auth0-nuxt's callback handler,
@@ -21,7 +20,7 @@ import { appUrl, toSafeRedirect } from '../../util/redirect'
 // - Otherwise complete the login; on success redirect to the same-origin
 //   returnTo, as auth0-nuxt does, and on failure log and show the error page.
 //
-// A failed login goes to <authPrefix>/error rather than home: with requireLogin,
+// The error page is this response, not a redirect home: with requireLogin,
 // home would start another login at once, and a failure that repeats (a wrong
 // client secret, blocked cookies, a rule that refuses the user) would loop
 // through auth0 without end. The log line and the page share a reference.
@@ -39,10 +38,10 @@ export default defineEventHandler(async (event) => {
     const ref = newLoginErrorRef()
     const desc = query.error_description
     console.warn(`[tlv2-auth] login callback returned ${JSON.stringify(query.error)}${desc ? `: ${JSON.stringify(desc)}` : ''} [ref ${ref}]; showing the sign-in error page`)
-    return sendRedirect(event, errorPage(event, authPrefix, loginErrorReason(query.error), ref))
+    return errorPage(event, authPrefix, ref)
   }
   if (!query.code || event.context.auth0Disabled) {
-    return sendRedirect(event, home(event))
+    return sendRedirect(event, appRoute(event, '/'))
   }
 
   const { appBaseUrl } = event.context.auth0ClientOptions
@@ -54,27 +53,35 @@ export default defineEventHandler(async (event) => {
   } catch (err) {
     const ref = newLoginErrorRef()
     console.warn(`[tlv2-auth] login callback could not complete the login (${describeError(err)}) [ref ${ref}]; showing the sign-in error page`)
-    return sendRedirect(event, errorPage(event, authPrefix, 'failed', ref))
+    return errorPage(event, authPrefix, ref)
   }
   const returnTo = appState?.returnTo ? toSafeRedirect(appState.returnTo, appBaseUrl) : undefined
   return sendRedirect(event, returnTo ?? appBaseUrl)
 })
 
-// Without auth0 configured, its options hold a placeholder base URL, so routes
-// resolve from the host root.
-function appBase (event: H3Event): string | undefined {
-  return event.context.auth0Disabled ? undefined : event.context.auth0ClientOptions?.appBaseUrl || undefined
-}
-
-// The app's base URL, so an app served under a path stays in it.
-function home (event: H3Event): string {
-  return appBase(event) || '/'
-}
-
-function errorPage (event: H3Event, authPrefix: string, reason: LoginErrorReason, ref: string): string {
-  const path = `${authPrefix}/error?${new URLSearchParams({ reason, ref })}`
-  const base = appBase(event)
+// An app route under the app's base URL, so an app served under a path stays in
+// it. Without auth0 configured, its options hold a placeholder base URL, so the
+// route resolves from the host root.
+function appRoute (event: H3Event, path: string): string {
+  const base = event.context.auth0Disabled ? undefined : event.context.auth0ClientOptions?.appBaseUrl
   return base ? appUrl(path, base) : path
+}
+
+// A 400 with the sign-in error page, which the browser and crawlers don't keep.
+// It's served here, outside the app, so the app's requireLogin plugin doesn't
+// run and start another login.
+function errorPage (event: H3Event, authPrefix: string, ref: string): string {
+  setResponseStatus(event, 400)
+  setResponseHeaders(event, {
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-robots-tag': 'noindex',
+  })
+  return renderLoginErrorPage({
+    ref,
+    loginUrl: appRoute(event, `${authPrefix}/login`),
+    logoutUrl: appRoute(event, `${authPrefix}/logout`),
+  })
 }
 
 // The error's class, code and message, and the reason auth0 gave in its cause

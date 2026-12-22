@@ -30,13 +30,12 @@ const fetchApp = toWebHandler(app)
 
 async function get (path: string, method = 'GET') {
   const res = await fetchApp(new Request(`${ORIGIN}${path}`, { method, redirect: 'manual' }))
-  return { status: res.status, location: res.headers.get('location'), body: await res.text() }
+  return { status: res.status, headers: res.headers, location: res.headers.get('location'), body: await res.text() }
 }
 
-// Splits an error page redirect into the page, its reason and its reference.
-function errorRedirect (location: string | null) {
-  const match = location?.match(/^(.*)\?reason=(\w+)&ref=([0-9a-f]{8})$/)
-  return match ? { page: match[1], reason: match[2], ref: match[3] } : undefined
+// The reference an error page shows.
+function pageRef (body: string) {
+  return body.match(/Reference: ([0-9a-f]{8})/)?.[1]
 }
 
 // Shaped like auth0-auth-js's ApiError: a generic message, the reason in cause.
@@ -68,23 +67,20 @@ describe('auth-callback middleware', () => {
   it('leaves other paths and methods alone', async () => {
     expect((await get('/auth/login')).body).toBe('passed through')
     expect((await get('/auth/callbacks?code=c')).body).toBe('passed through')
-    expect((await get('/auth/error?reason=failed')).body).toBe('passed through')
     expect((await get('/auth/callback?code=c', 'POST')).body).toBe('passed through')
     expect(completeInteractiveLogin).not.toHaveBeenCalled()
   })
 
-  it('sends a declined login to the error page, and logs the reason with the same reference', async () => {
+  it('shows the error page for a declined login, and logs the reason with the same reference', async () => {
     const res = await get('/auth/callback?error=access_denied&error_description=User%20declined')
-    expect(res.status).toBe(302)
-    const target = errorRedirect(res.location)
-    expect(target).toMatchObject({ page: `${ORIGIN}/auth/error`, reason: 'denied' })
-    expect(warning()).toContain(`"access_denied": "User declined" [ref ${target!.ref}]`)
+    expect(res.status).toBe(400)
+    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect(res.headers.get('x-robots-tag')).toBe('noindex')
+    expect(res.body).toContain('Sign-in didn\'t complete')
+    expect(res.body).not.toContain('User declined')
+    expect(warning()).toContain(`"access_denied": "User declined" [ref ${pageRef(res.body)}]`)
     expect(completeInteractiveLogin).not.toHaveBeenCalled()
-  })
-
-  it('treats an auth0 error other than a refusal as a failed login', async () => {
-    const res = await get('/auth/callback?error=server_error')
-    expect(errorRedirect(res.location)).toMatchObject({ page: `${ORIGIN}/auth/error`, reason: 'failed' })
   })
 
   it('logs the error values escaped, on one line', async () => {
@@ -99,16 +95,18 @@ describe('auth-callback middleware', () => {
     ['an empty code', '/auth/callback?code='],
   ])('redirects a callback with %s home without calling auth0 or logging', async (_, path) => {
     const res = await get(path)
-    expect(res).toMatchObject({ status: 302, location: ORIGIN })
+    expect(res).toMatchObject({ status: 302, location: `${ORIGIN}/` })
     expect(completeInteractiveLogin).not.toHaveBeenCalled()
     expect(warn).not.toHaveBeenCalled()
   })
 
-  it('redirects to the host root without calling auth0 when auth0 is not configured', async () => {
+  it('redirects to the host root, and links from it, when auth0 is not configured', async () => {
     auth0Disabled.value = true
     appBaseUrl.value = 'http://localhost:3000'
     expect(await get('/auth/callback?code=c')).toMatchObject({ status: 302, location: '/' })
-    expect(errorRedirect((await get('/auth/callback?error=access_denied')).location)).toMatchObject({ page: '/auth/error' })
+    const page = await get('/auth/callback?error=access_denied')
+    expect(page.body).toContain('href="/auth/login"')
+    expect(page.body).toContain('href="/auth/logout"')
     expect(completeInteractiveLogin).not.toHaveBeenCalled()
   })
 
@@ -124,7 +122,7 @@ describe('auth-callback middleware', () => {
     completeInteractiveLogin.mockResolvedValue({})
     expect(await get('/auth/callback/?code=c')).toMatchObject({ status: 302, location: ORIGIN })
     expect(completeInteractiveLogin).toHaveBeenCalledTimes(1)
-    expect(await get('/auth/callback/')).toMatchObject({ status: 302, location: ORIGIN })
+    expect(await get('/auth/callback/')).toMatchObject({ status: 302, location: `${ORIGIN}/` })
   })
 
   it.each([
@@ -137,18 +135,19 @@ describe('auth-callback middleware', () => {
     expect(res).toMatchObject({ status: 302, location: ORIGIN })
   })
 
-  it('sends a login that cannot complete to the error page, and logs the error and its cause with the same reference', async () => {
+  it('shows the error page for a login that cannot complete, and logs the error and its cause with the same reference', async () => {
     completeInteractiveLogin.mockRejectedValue(new TokenByCodeError({
       error: 'invalid_client',
       error_description: 'Unauthorized',
       mfa_token: 'secret-mfa-token',
     }))
     const res = await get('/auth/callback?code=secret-code')
-    expect(res.status).toBe(302)
+    expect(res.status).toBe(400)
     expect(errors).toEqual([])
-    const target = errorRedirect(res.location)
-    expect(target).toMatchObject({ page: `${ORIGIN}/auth/error`, reason: 'failed' })
-    expect(warning()).toContain(`TokenByCodeError [token_by_code_error]: There was an error while trying to request a token.; cause: invalid_client: Unauthorized) [ref ${target!.ref}]`)
+    expect(res.body).toContain(`<a class="button" href="${ORIGIN}/auth/login">Try again</a>`)
+    expect(res.body).toContain(`<a href="${ORIGIN}/auth/logout">Sign in with another account</a>`)
+    expect(res.body).not.toContain('invalid_client')
+    expect(warning()).toContain(`TokenByCodeError [token_by_code_error]: There was an error while trying to request a token.; cause: invalid_client: Unauthorized) [ref ${pageRef(res.body)}]`)
     expect(warning()).not.toContain('secret-code')
     expect(warning()).not.toContain('secret-mfa-token')
   })
@@ -164,23 +163,24 @@ describe('auth-callback middleware', () => {
 
   it('gives each failed login its own reference', async () => {
     completeInteractiveLogin.mockRejectedValue(new Error('failed'))
-    const first = errorRedirect((await get('/auth/callback?code=c')).location)
-    const second = errorRedirect((await get('/auth/callback?code=c')).location)
-    expect(first!.ref).not.toBe(second!.ref)
+    const first = pageRef((await get('/auth/callback?code=c')).body)
+    const second = pageRef((await get('/auth/callback?code=c')).body)
+    expect(first).toMatch(/^[0-9a-f]{8}$/)
+    expect(first).not.toBe(second)
   })
 
   it('stays under the app base URL when the app is served under a path', async () => {
     appBaseUrl.value = `${ORIGIN}/base`
     completeInteractiveLogin.mockRejectedValue(new Error('failed'))
-    expect(errorRedirect((await get('/auth/callback?code=c')).location)).toMatchObject({ page: `${ORIGIN}/base/auth/error` })
-    expect(errorRedirect((await get('/auth/callback?error=access_denied')).location)).toMatchObject({ page: `${ORIGIN}/base/auth/error` })
-    expect((await get('/auth/callback')).location).toBe(`${ORIGIN}/base`)
+    expect((await get('/auth/callback?code=c')).body).toContain(`href="${ORIGIN}/base/auth/login"`)
+    expect((await get('/auth/callback?error=access_denied')).body).toContain(`href="${ORIGIN}/base/auth/logout"`)
+    expect((await get('/auth/callback')).location).toBe(`${ORIGIN}/base/`)
   })
 
   it('uses a configured auth prefix', async () => {
     config.value = { public: { tlv2: { authPrefix: '/login' } } }
     expect((await get('/auth/callback')).body).toBe('passed through')
-    expect(await get('/login/callback')).toMatchObject({ status: 302, location: ORIGIN })
-    expect(errorRedirect((await get('/login/callback?error=access_denied')).location)).toMatchObject({ page: `${ORIGIN}/login/error` })
+    expect(await get('/login/callback')).toMatchObject({ status: 302, location: `${ORIGIN}/` })
+    expect((await get('/login/callback?error=access_denied')).body).toContain(`href="${ORIGIN}/login/login"`)
   })
 })
