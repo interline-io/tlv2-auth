@@ -3,7 +3,6 @@ import { defineEventHandler, getQuery, sendRedirect, setResponseHeaders, setResp
 // @ts-expect-error useAuth0 is added to #imports by @auth0/auth0-nuxt via addServerImportsDir
 import { useAuth0, useRuntimeConfig } from '#imports'
 import { DEFAULT_AUTH_PREFIX } from '../../util/defaults'
-import { newLoginErrorRef, renderLoginErrorPage } from '../../util/login-error'
 import { appUrl, toSafeRedirect } from '../../util/redirect'
 
 // Completes the login callback here, ahead of auth0-nuxt's callback handler,
@@ -67,9 +66,25 @@ function appRoute (event: H3Event, path: string): string {
   return base ? appUrl(path, base) : path
 }
 
+// A random reference to log with a failed login and show on its error page, so
+// support can find the log line.
+function newLoginErrorRef (): string {
+  return globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 8)
+}
+
+function escapeHtml (value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 // A 400 with the sign-in error page, which the browser and crawlers don't keep.
 // It's served here, outside the app, so the app's requireLogin plugin doesn't
-// run and start another login.
+// run and start another login. It shows fixed text and never the error, whose
+// names and reasons describe configuration.
 function errorPage (event: H3Event, authPrefix: string, ref: string): string {
   setResponseStatus(event, 400)
   setResponseHeaders(event, {
@@ -77,11 +92,30 @@ function errorPage (event: H3Event, authPrefix: string, ref: string): string {
     'cache-control': 'no-store',
     'x-robots-tag': 'noindex',
   })
-  return renderLoginErrorPage({
-    ref,
-    loginUrl: appRoute(event, `${authPrefix}/login`),
-    logoutUrl: appRoute(event, `${authPrefix}/logout`),
-  })
+  const loginUrl = escapeHtml(appRoute(event, `${authPrefix}/login`))
+  const logoutUrl = escapeHtml(appRoute(event, `${authPrefix}/logout`))
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign-in didn't complete</title>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 32rem; margin: 15vh auto; padding: 0 1rem; color: #222; }
+a.button { display: inline-block; padding: 0.5rem 1rem; border-radius: 4px; background: #3b5bdb; color: #fff; text-decoration: none; }
+.ref { color: #666; font-size: 0.875rem; }
+</style>
+</head>
+<body>
+<h1>Sign-in didn't complete</h1>
+<p>Sign-in was cancelled or couldn't be completed.</p>
+<p><a class="button" href="${loginUrl}">Try again</a></p>
+<p><a href="${logoutUrl}">Sign in with another account</a></p>
+<p class="ref">Reference: ${escapeHtml(ref)}</p>
+</body>
+</html>
+`
 }
 
 // The error's class, code and message, and the reason auth0 gave in its cause

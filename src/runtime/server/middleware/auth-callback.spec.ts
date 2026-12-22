@@ -177,6 +177,19 @@ describe('auth-callback middleware', () => {
     expect((await get('/auth/callback')).location).toBe(`${ORIGIN}/base/`)
   })
 
+  it('shows fixed text and both links on the error page', async () => {
+    const { body } = await get('/auth/callback?error=access_denied')
+    expect(body).toContain('<h1>Sign-in didn\'t complete</h1>')
+    expect(body).toContain('<p>Sign-in was cancelled or couldn\'t be completed.</p>')
+    expect(body).toContain(`<a class="button" href="${ORIGIN}/auth/login">Try again</a>`)
+    expect(body).toContain(`<a href="${ORIGIN}/auth/logout">Sign in with another account</a>`)
+  })
+
+  it('escapes the links on the error page', async () => {
+    appBaseUrl.value = `${ORIGIN}/a&b`
+    expect((await get('/auth/callback?error=access_denied')).body).toContain(`href="${ORIGIN}/a&amp;b/auth/login"`)
+  })
+
   it('uses a configured auth prefix', async () => {
     config.value = { public: { tlv2: { authPrefix: '/login' } } }
     expect((await get('/auth/callback')).body).toBe('passed through')
