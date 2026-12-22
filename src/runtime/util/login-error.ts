@@ -47,35 +47,14 @@ export interface LoginErrorPage {
   loginUrl: string
   /** Signs out of auth0 too, so the next login can use another account. */
   logoutUrl: string
-  /** The app's stylesheets, which style the page's Bulma classes. */
-  stylesheets?: string[]
 }
 
-// For a dev server, which has no app stylesheet files to link: just enough for
-// the page to read clearly.
-const FALLBACK_STYLES = `body { margin: 0; font-family: system-ui, sans-serif; line-height: 1.5; color: #363636; }
-.section { padding: 3rem 1.5rem; }
-.container { max-width: 40rem; margin: 0 auto; }
-.title { margin: 0 0 1.5rem; font-size: 2rem; }
-.block { margin: 0 0 1.5rem; }
-.button { display: inline-block; padding: 0.5em 1em; border-radius: 0.375rem; background: #485fc7; color: #fff; text-decoration: none; }
-.help { margin: 0; color: #7a7a7a; font-size: 0.75rem; }`
-
-/**
- * The page's HTML: fixed text, links to sign in again, and the reference if
- * there is one, in Bulma's markup. The app's stylesheets style it: Bulma itself
- * comes from the app, which is why tlv2-auth doesn't depend on it. They're
- * linked as the app's HTML shell links them, `crossorigin` included, so the
- * browser can reuse its cached copies.
- */
-export function renderLoginErrorPage ({ reason, ref, loginUrl, logoutUrl, stylesheets = [] }: LoginErrorPage): string {
-  const styles = stylesheets.length
-    ? stylesheets.map(href => `<link rel="stylesheet" href="${escapeHtml(href)}" crossorigin>`).join('\n')
-    : `<style>\n${FALLBACK_STYLES}\n</style>`
+/** The page's HTML: fixed text, links to sign in again, and the reference if there is one. */
+export function renderLoginErrorPage ({ reason, ref, loginUrl, logoutUrl }: LoginErrorPage): string {
   const anotherAccount = reason === 'denied'
-    ? `\n<p class="block"><a href="${escapeHtml(logoutUrl)}">Sign in with another account</a></p>`
+    ? `\n<p><a href="${escapeHtml(logoutUrl)}">Sign in with another account</a></p>`
     : ''
-  const reference = ref ? `\n<p class="help">Reference: ${escapeHtml(ref)}</p>` : ''
+  const reference = ref ? `\n<p class="ref">Reference: ${escapeHtml(ref)}</p>` : ''
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -83,16 +62,16 @@ export function renderLoginErrorPage ({ reason, ref, loginUrl, logoutUrl, styles
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Sign-in didn't complete</title>
-${styles}
+<style>
+body { font-family: system-ui, sans-serif; max-width: 32rem; margin: 15vh auto; padding: 0 1rem; color: #222; }
+a.button { display: inline-block; padding: 0.5rem 1rem; border-radius: 4px; background: #3b5bdb; color: #fff; text-decoration: none; }
+.ref { color: #666; font-size: 0.875rem; }
+</style>
 </head>
 <body>
-<section class="section">
-<div class="container is-max-tablet">
-<h1 class="title">Sign-in didn't complete</h1>
-<p class="block">${escapeHtml(MESSAGES[reason])}</p>
-<p class="block"><a class="button is-link" href="${escapeHtml(loginUrl)}">Try again</a></p>${anotherAccount}${reference}
-</div>
-</section>
+<h1>Sign-in didn't complete</h1>
+<p>${escapeHtml(MESSAGES[reason])}</p>
+<p><a class="button" href="${escapeHtml(loginUrl)}">Try again</a></p>${anotherAccount}${reference}
 </body>
 </html>
 `

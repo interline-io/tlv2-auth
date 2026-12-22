@@ -4,11 +4,8 @@ import { createApp, defineEventHandler, toWebHandler } from 'h3'
 const config: { value: Record<string, any> } = { value: {} }
 const auth0Disabled = { value: false }
 const appBaseUrl = { value: '' }
-// What src/module.ts records from the client build manifest.
-const appStylesheets: string[] = []
 
 vi.mock('#imports', () => ({ useRuntimeConfig: () => config.value }))
-vi.mock('#tlv2-auth/app-stylesheets.mjs', () => ({ default: appStylesheets }))
 
 const { default: handler } = await import('./error.get')
 
@@ -29,10 +26,9 @@ async function page (query: string) {
 
 describe('sign-in error page', () => {
   beforeEach(() => {
-    config.value = { app: { baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '' }, public: { tlv2: { authPrefix: '/auth' } } }
+    config.value = { public: { tlv2: { authPrefix: '/auth' } } }
     auth0Disabled.value = false
     appBaseUrl.value = ORIGIN
-    appStylesheets.splice(0, appStylesheets.length, 'entry.BurdaGJk.css')
   })
 
   it('serves an HTML page that browsers and crawlers do not keep', async () => {
@@ -41,20 +37,20 @@ describe('sign-in error page', () => {
     expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
     expect(res.headers.get('cache-control')).toBe('no-store')
     expect(res.headers.get('x-robots-tag')).toBe('noindex')
-    expect(res.html).toContain('<h1 class="title">Sign-in didn\'t complete</h1>')
+    expect(res.html).toContain('<h1>Sign-in didn\'t complete</h1>')
   })
 
   it('offers to try again after a failed login', async () => {
     const { html } = await page('?reason=failed')
     expect(html).toContain('Something went wrong while signing in.')
-    expect(html).toContain(`<a class="button is-link" href="${ORIGIN}/auth/login">Try again</a>`)
+    expect(html).toContain(`<a class="button" href="${ORIGIN}/auth/login">Try again</a>`)
     expect(html).not.toContain('another account')
   })
 
   it('also offers another account after a refused login', async () => {
     const { html } = await page('?reason=denied')
     expect(html).toContain('Sign-in was cancelled, or this account doesn&#39;t have access.')
-    expect(html).toContain(`<a class="button is-link" href="${ORIGIN}/auth/login">Try again</a>`)
+    expect(html).toContain(`<a class="button" href="${ORIGIN}/auth/login">Try again</a>`)
     expect(html).toContain(`<a href="${ORIGIN}/auth/logout">Sign in with another account</a>`)
   })
 
@@ -85,7 +81,7 @@ describe('sign-in error page', () => {
 
   it('keeps the links under the app base URL and the auth prefix', async () => {
     appBaseUrl.value = `${ORIGIN}/base`
-    config.value = { ...config.value, public: { tlv2: { authPrefix: '/login' } } }
+    config.value = { public: { tlv2: { authPrefix: '/login' } } }
     const { html } = await page('?reason=denied')
     expect(html).toContain(`href="${ORIGIN}/base/login/login"`)
     expect(html).toContain(`href="${ORIGIN}/base/login/logout"`)
@@ -97,25 +93,5 @@ describe('sign-in error page', () => {
     const { html } = await page('?reason=denied')
     expect(html).toContain('href="/auth/login"')
     expect(html).toContain('href="/auth/logout"')
-  })
-
-  it('links the app\'s entry stylesheet from its build assets directory', async () => {
-    const { html } = await page('?reason=failed')
-    expect(html).toContain('<link rel="stylesheet" href="/_nuxt/entry.BurdaGJk.css" crossorigin>')
-    expect(html).not.toContain('<style>')
-  })
-
-  it('links the stylesheet under the app\'s base URL or CDN URL', async () => {
-    config.value = { ...config.value, app: { baseURL: '/app/', buildAssetsDir: '/_nuxt/', cdnURL: '' } }
-    expect((await page('?reason=failed')).html).toContain('href="/app/_nuxt/entry.BurdaGJk.css"')
-    config.value = { ...config.value, app: { baseURL: '/app/', buildAssetsDir: '/_nuxt/', cdnURL: 'https://cdn.example' } }
-    expect((await page('?reason=failed')).html).toContain('href="https://cdn.example/_nuxt/entry.BurdaGJk.css"')
-  })
-
-  it('falls back to inline styles when the build recorded no stylesheets, as on a dev server', async () => {
-    appStylesheets.splice(0, appStylesheets.length)
-    const { html } = await page('?reason=failed')
-    expect(html).toContain('<style>')
-    expect(html).not.toContain('<link rel="stylesheet"')
   })
 })

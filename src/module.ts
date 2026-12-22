@@ -1,7 +1,6 @@
-import { defineNuxtModule, addPlugin, addServerPlugin, createResolver, addImports, addServerHandler, addServerTemplate, addTypeTemplate, installModule } from '@nuxt/kit'
+import { defineNuxtModule, addPlugin, addServerPlugin, createResolver, addImports, addServerHandler, addTypeTemplate, installModule } from '@nuxt/kit'
 import { defu } from 'defu'
 import { DEFAULT_AUTH_PREFIX, DEFAULT_PROXY_PREFIX, AUTH0_PLACEHOLDER_DOMAIN } from './runtime/util/defaults'
-import { entryStylesheets } from './runtime/util/app-stylesheets'
 
 export interface ModuleOptions {
   requireLogin?: boolean
@@ -169,22 +168,6 @@ export default defineNuxtModule<ModuleOptions>({
       route: `${authPrefix}/logout-local`,
       method: 'get',
       handler: resolveRuntimeModule('server/api/auth/logout-local.get')
-    })
-
-    // The app's entry stylesheets, which its HTML shell links, for the sign-in
-    // error page to link too: Nuxt lists them in the client build manifest.
-    // The server template is read when Nitro builds, after the client build has
-    // run this hook. A dev server has no stylesheet files, so the list stays
-    // empty and the page falls back to a few inline rules.
-    let appStylesheets: string[] = []
-    nuxt.hook('build:manifest', (manifest) => {
-      if (!nuxt.options.dev) {
-        appStylesheets = entryStylesheets(manifest)
-      }
-    })
-    addServerTemplate({
-      filename: '#tlv2-auth/app-stylesheets.mjs',
-      getContents: () => `export default ${JSON.stringify(appStylesheets)}`,
     })
 
     // Sign-in error page — where the callback middleware sends a login that
