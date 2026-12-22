@@ -96,6 +96,8 @@ tlv2-auth completes the login callback, `<authPrefix>/callback`, itself, so a ca
 
 The error page is served outside the app, so with `requireLogin` a failure that repeats stops there instead of looping through auth0.
 
+The page uses Bulma's markup (`section`, `container`, `title`, `button is-link`, `help`), and the app supplies the styles: in a production build, the page links the app's entry stylesheet, the same file the app's HTML shell links, which tlv2-auth reads from the client build manifest. So the page takes the app's own Bulma theme, and tlv2-auth doesn't depend on Bulma. The browser has usually cached the stylesheet already. On a dev server, where Vite injects CSS from JavaScript, the page uses a few inline rules instead. Since the page loads the app's global CSS, check that layout rules meant for the app's own shell don't hide its content.
+
 ## Cloudflare Workers
 
 The module includes a synchronous Nitro plugin that works around a race condition in `@auth0/auth0-nuxt`, where its async server plugin doesn't complete before the first request on Cloudflare Workers. This runs automatically when auth0 is enabled and no-ops on platforms where the async plugin completes normally (e.g., Node.js).

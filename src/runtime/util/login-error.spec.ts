@@ -31,6 +31,33 @@ describe('renderLoginErrorPage', () => {
     expect(html).toContain('href="/auth/login?a=&quot;b&quot;&amp;c=&lt;d&gt;"')
   })
 
+  it('links the app\'s stylesheets, crossorigin as the app\'s shell links them, with no inline styles', () => {
+    const html = renderLoginErrorPage({
+      reason: 'failed',
+      loginUrl: '/auth/login',
+      logoutUrl: '/auth/logout',
+      stylesheets: ['/_nuxt/entry.abc.css', '/_nuxt/extra.d"e.css'],
+    })
+    expect(html).toContain('<link rel="stylesheet" href="/_nuxt/entry.abc.css" crossorigin>')
+    expect(html).toContain('<link rel="stylesheet" href="/_nuxt/extra.d&quot;e.css" crossorigin>')
+    expect(html).not.toContain('<style>')
+  })
+
+  it('falls back to inline styles without app stylesheets, as on a dev server', () => {
+    const html = renderLoginErrorPage({ reason: 'failed', loginUrl: '/auth/login', logoutUrl: '/auth/logout' })
+    expect(html).toContain('<style>')
+    expect(html).not.toContain('<link rel="stylesheet"')
+  })
+
+  it('uses Bulma\'s markup', () => {
+    const html = renderLoginErrorPage({ reason: 'denied', ref: '0a1b2c3d', loginUrl: '/auth/login', logoutUrl: '/auth/logout' })
+    expect(html).toContain('<section class="section">')
+    expect(html).toContain('<div class="container is-max-tablet">')
+    expect(html).toContain('<h1 class="title">Sign-in didn\'t complete</h1>')
+    expect(html).toContain('<a class="button is-link" href="/auth/login">Try again</a>')
+    expect(html).toContain('<p class="help">Reference: 0a1b2c3d</p>')
+  })
+
   it('shows the reference only when given one', () => {
     const page = { reason: 'failed' as const, loginUrl: '/auth/login', logoutUrl: '/auth/logout' }
     expect(renderLoginErrorPage(page)).not.toContain('Reference:')
