@@ -1,5 +1,5 @@
 import type { Plugin } from '#app'
-import { defineNuxtPlugin, addRouteMiddleware, useState, useRuntimeConfig } from '#imports'
+import { defineNuxtPlugin, addRouteMiddleware, useError, useState, useRuntimeConfig } from '#imports'
 import { useLogin } from '../composables/useLogin'
 import { useLogoutLocal } from '../composables/useLogoutLocal'
 import { DEFAULT_AUTH_PREFIX } from '../util/defaults'
@@ -8,6 +8,13 @@ const REAUTH_KEY = 'tlv2_reauth_attempts'
 
 const plugin: Plugin = defineNuxtPlugin(() => {
   addRouteMiddleware('auth-enrich', async () => {
+    // On an error page, such as the one for a login the callback couldn't
+    // complete, don't start a login: with requireLogin, a failure that repeats
+    // would loop through auth0 without end.
+    if (useError().value) {
+      return
+    }
+
     // Resolve auth state once per page load (SSR seeds it, or we fetch below);
     // a reload picks up new roles or a changed session. Roles are UI-gating only
     // — the server enforces real permissions — so a stale view until reload is fine.

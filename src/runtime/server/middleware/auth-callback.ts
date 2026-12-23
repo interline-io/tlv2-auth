@@ -1,5 +1,5 @@
 import type { H3Event } from 'h3'
-import { defineEventHandler, getQuery, sendRedirect, setResponseHeaders, setResponseStatus } from 'h3'
+import { createError, defineEventHandler, getQuery, sendRedirect } from 'h3'
 // @ts-expect-error useAuth0 is added to #imports by @auth0/auth0-nuxt via addServerImportsDir
 import { useAuth0, useRuntimeConfig } from '#imports'
 import { DEFAULT_AUTH_PREFIX } from '../../util/defaults'
@@ -19,10 +19,12 @@ import { appUrl, toSafeRedirect } from '../../util/redirect'
 // - Otherwise complete the login; on success redirect to the same-origin
 //   returnTo, as auth0-nuxt does, and on failure log and show the error page.
 //
-// The error page is this response, not a redirect home: with requireLogin,
-// home would start another login at once, and a failure that repeats (a wrong
-// client secret, blocked cookies, a rule that refuses the user) would loop
-// through auth0 without end. The log line and the page share a reference.
+// A failed login gets a 400 error, which Nuxt shows on the app's error page,
+// not a redirect home: with requireLogin, home would start another login at
+// once, and a failure that repeats (a wrong client secret, blocked cookies, a
+// rule that refuses the user) would loop through auth0 without end. The client
+// plugin doesn't start a login while an error is shown. The log line and the
+// error page share a reference.
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig(event)
   const authPrefix = config.public?.tlv2?.authPrefix || DEFAULT_AUTH_PREFIX
@@ -37,7 +39,7 @@ export default defineEventHandler(async (event) => {
     const ref = newLoginErrorRef()
     const desc = query.error_description
     console.warn(`[tlv2-auth] login callback returned ${JSON.stringify(query.error)}${desc ? `: ${JSON.stringify(desc)}` : ''} [ref ${ref}]; showing the sign-in error page`)
-    return errorPage(event, authPrefix, ref)
+    throw signInError(ref)
   }
   if (!query.code || event.context.auth0Disabled) {
     return sendRedirect(event, appRoute(event, '/'))
@@ -52,7 +54,7 @@ export default defineEventHandler(async (event) => {
   } catch (err) {
     const ref = newLoginErrorRef()
     console.warn(`[tlv2-auth] login callback could not complete the login (${describeError(err)}) [ref ${ref}]; showing the sign-in error page`)
-    return errorPage(event, authPrefix, ref)
+    throw signInError(ref)
   }
   const returnTo = appState?.returnTo ? toSafeRedirect(appState.returnTo, appBaseUrl) : undefined
   return sendRedirect(event, returnTo ?? appBaseUrl)
@@ -66,56 +68,20 @@ function appRoute (event: H3Event, path: string): string {
   return base ? appUrl(path, base) : path
 }
 
-// A random reference to log with a failed login and show on its error page, so
+// A random reference to log with a failed login and show on the error page, so
 // support can find the log line.
 function newLoginErrorRef (): string {
   return globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 8)
 }
 
-function escapeHtml (value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-}
-
-// A 400 with the sign-in error page, which the browser and crawlers don't keep.
-// It's served here, outside the app, so the app's requireLogin plugin doesn't
-// run and start another login. It shows fixed text and never the error, whose
-// names and reasons describe configuration.
-function errorPage (event: H3Event, authPrefix: string, ref: string): string {
-  setResponseStatus(event, 400)
-  setResponseHeaders(event, {
-    'content-type': 'text/html; charset=utf-8',
-    'cache-control': 'no-store',
-    'x-robots-tag': 'noindex',
+// The error the app's error page shows: fixed text and the reference, never the
+// error itself, whose names and reasons describe configuration.
+function signInError (ref: string) {
+  return createError({
+    statusCode: 400,
+    statusMessage: 'Sign-in didn\'t complete',
+    message: `Sign-in was cancelled or couldn't be completed. Go to the home page to try again. Reference: ${ref}`,
   })
-  const loginUrl = escapeHtml(appRoute(event, `${authPrefix}/login`))
-  const logoutUrl = escapeHtml(appRoute(event, `${authPrefix}/logout`))
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>Sign-in didn't complete</title>
-<style>
-body { font-family: system-ui, sans-serif; max-width: 32rem; margin: 15vh auto; padding: 0 1rem; color: #222; }
-a.button { display: inline-block; padding: 0.5rem 1rem; border-radius: 4px; background: #3b5bdb; color: #fff; text-decoration: none; }
-.ref { color: #666; font-size: 0.875rem; }
-</style>
-</head>
-<body>
-<h1>Sign-in didn't complete</h1>
-<p>Sign-in was cancelled or couldn't be completed.</p>
-<p><a class="button" href="${loginUrl}">Try again</a></p>
-<p><a href="${logoutUrl}">Sign in with another account</a></p>
-<p class="ref">Reference: ${escapeHtml(ref)}</p>
-</body>
-</html>
-`
 }
 
 // The error's class, code and message, and the reason auth0 gave in its cause

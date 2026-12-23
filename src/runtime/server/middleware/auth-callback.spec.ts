@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, defineEventHandler, toWebHandler } from 'h3'
+import type { H3Error } from 'h3'
 
 const config: { value: Record<string, any> } = { value: {} }
 const completeInteractiveLogin = vi.fn()
@@ -15,8 +16,9 @@ const { default: middleware } = await import('./auth-callback')
 
 const ORIGIN = 'https://app.example'
 
-// Errors that escape the handlers, as unhandled 500s.
-const errors: Error[] = []
+// Errors the handlers throw, which Nuxt's error handler would show on the app's
+// error page.
+const errors: H3Error[] = []
 const app = createApp({ onError: (e) => { errors.push(e) } })
 // What auth0-nuxt's request hook and tlv2-auth's auth0-init plugin set up.
 app.use(defineEventHandler((event) => {
@@ -30,12 +32,17 @@ const fetchApp = toWebHandler(app)
 
 async function get (path: string, method = 'GET') {
   const res = await fetchApp(new Request(`${ORIGIN}${path}`, { method, redirect: 'manual' }))
-  return { status: res.status, headers: res.headers, location: res.headers.get('location'), body: await res.text() }
+  return { status: res.status, location: res.headers.get('location'), body: await res.text() }
 }
 
-// The reference an error page shows.
-function pageRef (body: string) {
-  return body.match(/Reference: ([0-9a-f]{8})/)?.[1]
+// The sign-in error a failed login throws, and the reference it shows.
+function signInError () {
+  expect(errors).toHaveLength(1)
+  const error = errors[0]!
+  expect(error).toMatchObject({ statusCode: 400, statusMessage: 'Sign-in didn\'t complete', unhandled: false })
+  const ref = error.message.match(/^Sign-in was cancelled or couldn't be completed\. Go to the home page to try again\. Reference: ([0-9a-f]{8})$/)?.[1]
+  expect(ref).toBeDefined()
+  return { error, ref: ref! }
 }
 
 // Shaped like auth0-auth-js's ApiError: a generic message, the reason in cause.
@@ -71,15 +78,13 @@ describe('auth-callback middleware', () => {
     expect(completeInteractiveLogin).not.toHaveBeenCalled()
   })
 
-  it('shows the error page for a declined login, and logs the reason with the same reference', async () => {
+  it('answers a declined login with a 400 sign-in error, and logs the reason with the same reference', async () => {
     const res = await get('/auth/callback?error=access_denied&error_description=User%20declined')
     expect(res.status).toBe(400)
-    expect(res.headers.get('content-type')).toBe('text/html; charset=utf-8')
-    expect(res.headers.get('cache-control')).toBe('no-store')
-    expect(res.headers.get('x-robots-tag')).toBe('noindex')
-    expect(res.body).toContain('Sign-in didn\'t complete')
+    const { error, ref } = signInError()
+    expect(error.message).not.toContain('User declined')
     expect(res.body).not.toContain('User declined')
-    expect(warning()).toContain(`"access_denied": "User declined" [ref ${pageRef(res.body)}]`)
+    expect(warning()).toContain(`"access_denied": "User declined" [ref ${ref}]`)
     expect(completeInteractiveLogin).not.toHaveBeenCalled()
   })
 
@@ -98,15 +103,13 @@ describe('auth-callback middleware', () => {
     expect(res).toMatchObject({ status: 302, location: `${ORIGIN}/` })
     expect(completeInteractiveLogin).not.toHaveBeenCalled()
     expect(warn).not.toHaveBeenCalled()
+    expect(errors).toEqual([])
   })
 
-  it('redirects to the host root, and links from it, when auth0 is not configured', async () => {
+  it('redirects to the host root without calling auth0 when auth0 is not configured', async () => {
     auth0Disabled.value = true
     appBaseUrl.value = 'http://localhost:3000'
     expect(await get('/auth/callback?code=c')).toMatchObject({ status: 302, location: '/' })
-    const page = await get('/auth/callback?error=access_denied')
-    expect(page.body).toContain('href="/auth/login"')
-    expect(page.body).toContain('href="/auth/logout"')
     expect(completeInteractiveLogin).not.toHaveBeenCalled()
   })
 
@@ -135,7 +138,7 @@ describe('auth-callback middleware', () => {
     expect(res).toMatchObject({ status: 302, location: ORIGIN })
   })
 
-  it('shows the error page for a login that cannot complete, and logs the error and its cause with the same reference', async () => {
+  it('answers a login that cannot complete with a 400 sign-in error, and logs the error and its cause with the same reference', async () => {
     completeInteractiveLogin.mockRejectedValue(new TokenByCodeError({
       error: 'invalid_client',
       error_description: 'Unauthorized',
@@ -143,11 +146,10 @@ describe('auth-callback middleware', () => {
     }))
     const res = await get('/auth/callback?code=secret-code')
     expect(res.status).toBe(400)
-    expect(errors).toEqual([])
-    expect(res.body).toContain(`<a class="button" href="${ORIGIN}/auth/login">Try again</a>`)
-    expect(res.body).toContain(`<a href="${ORIGIN}/auth/logout">Sign in with another account</a>`)
+    const { error, ref } = signInError()
+    expect(error.message).not.toContain('invalid_client')
     expect(res.body).not.toContain('invalid_client')
-    expect(warning()).toContain(`TokenByCodeError [token_by_code_error]: There was an error while trying to request a token.; cause: invalid_client: Unauthorized) [ref ${pageRef(res.body)}]`)
+    expect(warning()).toContain(`TokenByCodeError [token_by_code_error]: There was an error while trying to request a token.; cause: invalid_client: Unauthorized) [ref ${ref}]`)
     expect(warning()).not.toContain('secret-code')
     expect(warning()).not.toContain('secret-mfa-token')
   })
@@ -163,37 +165,22 @@ describe('auth-callback middleware', () => {
 
   it('gives each failed login its own reference', async () => {
     completeInteractiveLogin.mockRejectedValue(new Error('failed'))
-    const first = pageRef((await get('/auth/callback?code=c')).body)
-    const second = pageRef((await get('/auth/callback?code=c')).body)
-    expect(first).toMatch(/^[0-9a-f]{8}$/)
-    expect(first).not.toBe(second)
+    await get('/auth/callback?code=c')
+    const first = signInError().ref
+    errors.length = 0
+    await get('/auth/callback?code=c')
+    expect(signInError().ref).not.toBe(first)
   })
 
   it('stays under the app base URL when the app is served under a path', async () => {
     appBaseUrl.value = `${ORIGIN}/base`
-    completeInteractiveLogin.mockRejectedValue(new Error('failed'))
-    expect((await get('/auth/callback?code=c')).body).toContain(`href="${ORIGIN}/base/auth/login"`)
-    expect((await get('/auth/callback?error=access_denied')).body).toContain(`href="${ORIGIN}/base/auth/logout"`)
     expect((await get('/auth/callback')).location).toBe(`${ORIGIN}/base/`)
-  })
-
-  it('shows fixed text and both links on the error page', async () => {
-    const { body } = await get('/auth/callback?error=access_denied')
-    expect(body).toContain('<h1>Sign-in didn\'t complete</h1>')
-    expect(body).toContain('<p>Sign-in was cancelled or couldn\'t be completed.</p>')
-    expect(body).toContain(`<a class="button" href="${ORIGIN}/auth/login">Try again</a>`)
-    expect(body).toContain(`<a href="${ORIGIN}/auth/logout">Sign in with another account</a>`)
-  })
-
-  it('escapes the links on the error page', async () => {
-    appBaseUrl.value = `${ORIGIN}/a&b`
-    expect((await get('/auth/callback?error=access_denied')).body).toContain(`href="${ORIGIN}/a&amp;b/auth/login"`)
   })
 
   it('uses a configured auth prefix', async () => {
     config.value = { public: { tlv2: { authPrefix: '/login' } } }
     expect((await get('/auth/callback')).body).toBe('passed through')
     expect(await get('/login/callback')).toMatchObject({ status: 302, location: `${ORIGIN}/` })
-    expect((await get('/login/callback?error=access_denied')).body).toContain(`href="${ORIGIN}/login/login"`)
+    expect((await get('/login/callback?error=access_denied')).status).toBe(400)
   })
 })
