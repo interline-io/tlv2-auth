@@ -113,6 +113,10 @@ export default defineNuxtModule<ModuleOptions>({
       middleware: true,
       handler: resolveRuntimeModule('server/middleware/auth-callback-error')
     })
+    // First in line, ahead of Nuxt's own error handler.
+    nuxt.hook('nitro:config', (nitroConfig) => {
+      nitroConfig.errorHandler = [resolveRuntimeModule('server/auth-callback-error-handler'), nitroConfig.errorHandler ?? []].flat()
+    })
     addServerHandler({
       middleware: true,
       handler: resolveRuntimeModule('server/middleware/auth0')
