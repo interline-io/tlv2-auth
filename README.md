@@ -92,9 +92,9 @@ When enabled, the module derives `appBaseUrl` from the request's `Host` and `x-f
 tlv2-auth completes the login callback, `<authPrefix>/callback`, itself, so a callback that can't complete doesn't return a 500:
 
 - A callback without a `code`, such as a crawled or bookmarked callback URL, redirects to the app's base URL.
-- A login that auth0 refused (`?error=`), or one that couldn't complete, gets a 400 error with fixed text and a short reference, which Nuxt shows on the app's error page: its own `error.vue`, or Nuxt's built-in page. The server logs a `[tlv2-auth]` warning with the same reference and the error's details, which the page never shows.
+- A login that auth0 refused (`?error=`), or one that couldn't complete, gets a 400 with a small error page: fixed text, a **Try again** link, a link to sign in with another account, and a short reference. The server logs a `[tlv2-auth]` warning with the same reference and the error's details, which the page never shows.
 
-The client plugin doesn't start a login on an error page, so with `requireLogin` a failure that repeats stops there instead of looping through auth0.
+The error page is served outside the app, so with `requireLogin` a failure that repeats stops there instead of looping through auth0.
 
 ## Cloudflare Workers
 
