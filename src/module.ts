@@ -1,4 +1,4 @@
-import { defineNuxtModule, addPlugin, addServerPlugin, createResolver, addImports, addServerHandler, addTypeTemplate, installModule } from '@nuxt/kit'
+import { defineNuxtModule, addPlugin, addServerPlugin, createResolver, addImports, addServerHandler, addTypeTemplate, extendPages, installModule } from '@nuxt/kit'
 import { defu } from 'defu'
 import { DEFAULT_AUTH_PREFIX, DEFAULT_PROXY_PREFIX, AUTH0_PLACEHOLDER_DOMAIN } from './runtime/util/defaults'
 
@@ -113,6 +113,16 @@ export default defineNuxtModule<ModuleOptions>({
     addServerHandler({
       middleware: true,
       handler: resolveRuntimeModule('server/middleware/auth-callback')
+    })
+    // The sign-in error page that the callback middleware redirects a failed
+    // login to, without the app's layout. The client plugin starts no login on it.
+    extendPages((pages) => {
+      pages.push({
+        name: 'tlv2-auth-sign-in-error',
+        path: `${authPrefix}/error`,
+        file: resolveRuntimeModule('pages/sign-in-error.vue'),
+        meta: { layout: false },
+      })
     })
     addServerHandler({
       middleware: true,

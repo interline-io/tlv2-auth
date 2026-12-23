@@ -7,7 +7,16 @@ import { DEFAULT_AUTH_PREFIX } from '../util/defaults'
 const REAUTH_KEY = 'tlv2_reauth_attempts'
 
 const plugin: Plugin = defineNuxtPlugin(() => {
-  addRouteMiddleware('auth-enrich', async () => {
+  addRouteMiddleware('auth-enrich', async (to) => {
+    const config = useRuntimeConfig()
+    const authPrefix = config.public.tlv2?.authPrefix || DEFAULT_AUTH_PREFIX
+    // Start no login on the sign-in error page, which the callback middleware
+    // redirects a failed login to: with requireLogin, a failure that repeats
+    // would otherwise loop through auth0 without end.
+    if (to.path === `${authPrefix}/error`) {
+      return
+    }
+
     // Resolve auth state once per page load (SSR seeds it, or we fetch below);
     // a reload picks up new roles or a changed session. Roles are UI-gating only
     // — the server enforces real permissions — so a stale view until reload is fine.
@@ -18,13 +27,11 @@ const plugin: Plugin = defineNuxtPlugin(() => {
 
     const auth0User = useState<Record<string, any> | undefined>('auth0_user')
     const me = useState<Record<string, any> | undefined>('tlv2_user_me', () => undefined)
-    const config = useRuntimeConfig()
 
     // Fetch the session for the enriched `me` / degraded state. If the endpoint
     // is unreachable, leave unresolved so the next navigation retries rather than
     // flashing a logged-out UI on a transient blip.
     try {
-      const authPrefix = config.public.tlv2?.authPrefix || DEFAULT_AUTH_PREFIX
       const session = await $fetch(`${authPrefix}/session`)
       auth0User.value = session || undefined
     } catch (e) {
