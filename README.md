@@ -81,6 +81,8 @@ modules: [['@interline-io/tlv2-auth', { autoAppBaseUrl: true }]]
 
 `requireLogin` is the app-wide login gate: it redirects unauthenticated users client-side **and** fail-closes the proxy server-side (anonymous requests 401 on every backend). To fail-close only a specific privileged backend, set its `requireToken` instead (see [PROXY.md](PROXY.md)).
 
+If five automatic logins in a row produce no session, the app shows a 401 error, "Sign-in didn't complete", instead of starting a sixth. Reloading the page starts over.
+
 ### `autoAppBaseUrl`
 
 When enabled, the module derives `appBaseUrl` from the request's `Host` and `x-forwarded-proto` headers instead of using the static `NUXT_AUTH0_APP_BASE_URL` value. This is useful for branch/preview deploys where the URL isn't known at build time (e.g., Cloudflare Pages, Vercel preview deployments).

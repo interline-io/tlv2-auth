@@ -13,6 +13,8 @@ export default defineConfig({
           name: 'node',
           include: ['src/**/*.{test,spec}.ts'],
           environment: 'node',
+          // Lets specs stub the #imports that auth0-nuxt's own files use.
+          server: { deps: { inline: ['@auth0/auth0-nuxt'] } },
         },
       },
     ],
